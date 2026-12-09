@@ -15,8 +15,14 @@ Companion to [LoadBench](https://github.com/linuxgoof/loadbench) (per-case reloa
 - **Brass**: length, headspace and neck tension across firings, velocity by firing, process marks, retired cases
 - **Scale**: check-weight readings over time (manual, LoadBench, TRX calibration file)
 - **Import**: Garmin Xero C1 CSV exports, with foulers, excluded and missed shots, string splits, case IDs and temperatures; also BarrelBook history files
-- **Barrel**: barrels list, new barrel, cleanings, throat measurements, rounds fired without shot data
-- **Settings**: optional one-way sync to a Google Sheet through a service account, into the app's own tabs (BB Barrels, BB Strings, BB Cases, BB Groups)
+- **Barrel**: barrels list, new barrel, cleanings, throat measurements, rounds fired without shot data (each table has Edit and Delete)
+- **Settings**: where LoadBench's files are (any folder, e.g. a synced copy from another computer); optional one-way sync to a Google Sheet through a service account, into the app's own tabs (BB Barrels, BB Strings, BB Cases, BB Groups)
+
+## Screenshots
+
+![Overview: break-in curve](screenshots/overview.png)
+![Ballistics: come-ups](screenshots/ballistics.png)
+![Hit simulator](screenshots/hit-simulator.png)
 
 ## Install (Ubuntu / Debian)
 
@@ -32,7 +38,7 @@ Plain CSV and JSON files, nothing online unless you turn on Sheet sync:
 
 - `~/loadbench/barrels/<barrel>/` holds barrel.json, sessions.csv, shots.csv, adjustments.csv, groups.csv, throat.csv, cleanings.csv
 - `~/loadbench/loads.csv`, `checkweights.csv`, `retired.csv`
-- Reads LoadBench's `~/loadbench/charges.csv`, `measurements.csv` and `lot.json`
+- Reads LoadBench's `charges.csv`, `measurements.csv` and `lot.json` from `~/loadbench` or the folder set in Settings
 - Settings: `~/.config/barrelbook.json` (stores the key file's path, never the key)
 
 ## Notes

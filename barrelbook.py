@@ -56,7 +56,7 @@ try:
 except ImportError:
     sys.exit("matplotlib is missing: sudo apt install python3-matplotlib")
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 
 ROOT = os.path.expanduser("~/loadbench")
 BARRELS = os.path.join(ROOT, "barrels")
@@ -65,6 +65,13 @@ CONFIG = os.path.expanduser("~/.config/barrelbook.json")
 LB_CHARGES = os.path.join(ROOT, "charges.csv")
 LB_MEASURES = os.path.join(ROOT, "measurements.csv")
 LB_LOT = os.path.join(ROOT, "lot.json")
+
+
+def set_lb_dir(path):
+    """Where LoadBench's charges.csv / measurements.csv / lot.json are read from (e.g. a synced copy)."""
+    global LB_CHARGES, LB_MEASURES, LB_LOT
+    d = os.path.expanduser(path or ROOT)
+    LB_CHARGES, LB_MEASURES, LB_LOT = (os.path.join(d, n) for n in ("charges.csv", "measurements.csv", "lot.json"))
 CHECKWEIGHTS = os.path.join(ROOT, "checkweights.csv")
 RETIRED = os.path.join(ROOT, "retired.csv")
 TRX_CAL = os.path.expanduser("~/trx_calibration.csv")
@@ -84,7 +91,7 @@ CLEAN_HDR = ["date", "method", "notes"]
 CHECK_HDR = ["date", "weight_g", "reading_gr", "note"]
 RETIRED_HDR = ["date", "lot", "case_id", "reason"]
 
-CFG_DEFAULTS = {"key_path": "", "sheet": "", "string_gap_min": 4, "roll_n": 10, "mv_n": 30,
+CFG_DEFAULTS = {"key_path": "", "sheet": "", "lb_dir": "~/loadbench", "string_gap_min": 4, "roll_n": 10, "mv_n": 30,
                 "sync_tabs": {"BB Barrels": True, "BB Strings": True, "BB Cases": True, "BB Groups": True}}
 
 BARREL_FIELDS = [("name", "Name"), ("installed", "Install date (YYYY-MM-DD)"), ("gunsmith", "Gunsmith"),
@@ -604,6 +611,8 @@ class App:
     def __init__(self, root):
         self.root = root
         self.cfg = load_json(CONFIG, CFG_DEFAULTS)
+        set_lb_dir(self.cfg.get("lb_dir"))
+        self._editing = {}
         self.store = Store()
         self.view = self.store.active          # barrel being viewed
         root.title(f"BarrelBook v{__version__}")
@@ -1363,7 +1372,7 @@ class App:
         a.pack(fill="x", pady=4)
         for i, (k, label, d) in enumerate((("temp", "Air temp (°F)", "59"), ("powder", "Powder temp (°F, blank = air)", ""),
                                            ("press", "Station pressure (inHg)", ""), ("alt", "…or altitude (ft)", "300"),
-                                           ("hum", "Humidity (%)", "50"), ("wind", "Wind (mph)", "10"),
+                                           ("hum", "Humidity (%)", "50"), ("wind", "Wind (mph, held for)", "10"),
                                            ("clock", "Wind from (o'clock)", "3"))):
             field(a, i, k, label, d)
         o = ttk.LabelFrame(left, text="Table", padding=6)
@@ -1499,7 +1508,9 @@ class App:
 
         def side(x, nd=1):
             return f"{abs(x):.{nd}f} {'R' if x > 0 else 'L'}" if abs(x) >= 0.05 else "0"
-        self.fill(self.ba_tv, [(r["yd"], f"{r['drop']:.1f}", f"{r['up_mil']:.1f}", f"{r['up_moa']:.1f}", side(r["wind"]),
+        def nz(x, nd=1):                       # no "-0.0"
+            return f"{0.0 if abs(x) < 0.5 * 10 ** -nd else x:.{nd}f}"
+        self.fill(self.ba_tv, [(r["yd"], nz(r['drop']), nz(r['up_mil']), nz(r['up_moa']), side(r["wind"]),
                                 side(r["w_mil"], 2), side(r["w_moa"], 1), f"{r['fps']:.0f}", f"{r['mach']:.2f}",
                                 f"{r['ftlb']:.0f}", f"{r['tof']:.3f}") for r in rows], tags)
         fig, canvas = self.figs["ballistics"]
@@ -1541,7 +1552,8 @@ class App:
         disp_part = s["disp"] * sens["moa_in"]
         rng_part = abs(sens["in_per_yd"]) * s["range_sd"]
         self.sim_lbl.config(fg="#1a5fb4", text=(
-            f"Hit rate: {rate * 100:.0f}%\n\n"
+            f"Hit rate: {rate * 100:.0f}%\n"
+            f"Wind speed itself is held for;\nmisses come from the errors\nbelow, mostly the wind call.\n\n"
             f"Spread, 1 SD at {s['range']:.0f} yd:\n"
             f"  vertical   {vert:5.1f} in\n  horizontal {horiz:5.1f} in\n\n"
             f"Where it comes from (1 SD):\n"
@@ -2096,24 +2108,68 @@ class App:
         forms.grid(row=1, column=0, columnspan=2, sticky="nsew")
         for c in range(3):
             forms.columnconfigure(c, weight=1)
-        lf, _ = form(forms, "Cleaning", [("date", "Date"), ("method", "Method"), ("notes", "Notes")],
-                     lambda v: self.add_row("cleanings.csv", CLEAN_HDR, v), 0, 0)
+        lf, cv = form(forms, "Cleaning", [("date", "Date"), ("method", "Method"), ("notes", "Notes")],
+                      lambda v: self.add_row("cleanings.csv", CLEAN_HDR, v), 0, 0)
         self.cl_tv_f, self.cl_tv = self.table(lf, [("d", "Date", 90), ("m", "Method", 110), ("n", "Notes", 120)], height=5)
         self.cl_tv_f.grid(row=10, column=0, columnspan=2, sticky="nsew")
-        lf, _ = form(forms, "Throat (lands CBTO)", [("date", "Date"), ("lands_cbto", "Lands CBTO"),
-                                                   ("bullet", "Bullet"), ("notes", "Notes")],
-                     lambda v: self.add_row("throat.csv", THROAT_HDR, v, numeric="lands_cbto"), 1, 0)
+        self.row_buttons(lf, self.cl_tv, "cleanings.csv", CLEAN_HDR, cv)
+        lf, tv = form(forms, "Throat (lands CBTO)", [("date", "Date"), ("lands_cbto", "Lands CBTO"),
+                                                    ("bullet", "Bullet"), ("notes", "Notes")],
+                      lambda v: self.add_row("throat.csv", THROAT_HDR, v, numeric="lands_cbto"), 1, 0)
         self.th_tv_f, self.th_tv = self.table(lf, [("d", "Date", 90), ("r", "Rounds", 60), ("l", "Lands", 80),
                                                    ("b", "Bullet", 100)], height=5)
         self.th_tv_f.grid(row=10, column=0, columnspan=2, sticky="nsew")
-        lf, _ = form(forms, "Rounds without shot data", [("date", "Date"), ("rounds", "Rounds"),
-                                                         ("avg_fps", "Avg fps (optional)"), ("sd_fps", "SD (optional)"),
-                                                         ("lot", "Brass lot (optional)"), ("firing", "Firing # (optional)"),
-                                                         ("note", "Note")],
-                     lambda v: self.add_row("adjustments.csv", ADJ_HDR, v, numeric="rounds"), 2, 0)
+        self.row_buttons(lf, self.th_tv, "throat.csv", THROAT_HDR, tv)
+        lf, av = form(forms, "Rounds without shot data", [("date", "Date"), ("rounds", "Rounds"),
+                                                          ("avg_fps", "Avg fps (optional)"), ("sd_fps", "SD (optional)"),
+                                                          ("lot", "Brass lot (optional)"), ("firing", "Firing # (optional)"),
+                                                          ("note", "Note")],
+                      lambda v: self.add_row("adjustments.csv", ADJ_HDR, v, numeric="rounds"), 2, 0)
         self.ad_tv_f, self.ad_tv = self.table(lf, [("d", "Date", 90), ("r", "Rounds", 60), ("a", "Avg", 70),
                                                    ("n", "Note", 120)], height=5)
         self.ad_tv_f.grid(row=10, column=0, columnspan=2, sticky="nsew")
+        self.row_buttons(lf, self.ad_tv, "adjustments.csv", ADJ_HDR, av)
+
+    def row_buttons(self, parent, tv, fname, hdr, vars_):
+        b = ttk.Frame(parent)
+        b.grid(row=11, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        ttk.Button(b, text="Edit selected", command=lambda: self.edit_row(tv, fname, vars_)).pack(side="left")
+        ttk.Button(b, text="Delete selected", command=lambda: self.delete_row(tv, fname, hdr)).pack(side="left", padx=4)
+
+    def edit_row(self, tv, fname, vars_):
+        if not self.writable():
+            return
+        sel = tv.selection()
+        if not sel:
+            messagebox.showinfo("BarrelBook", "Click a row in the table first.")
+            return
+        i = tv.index(sel[0])
+        rows = self.store.rows(self.view, fname)
+        if not 0 <= i < len(rows):
+            return
+        for k, v in vars_.items():
+            v.set(rows[i].get(k, ""))
+        self._editing[fname] = i
+        messagebox.showinfo("BarrelBook", "Loaded into the form above. Change what you need and press Add "
+                                          "to save over that row.")
+
+    def delete_row(self, tv, fname, hdr):
+        if not self.writable():
+            return
+        sel = tv.selection()
+        if not sel:
+            messagebox.showinfo("BarrelBook", "Click a row in the table first.")
+            return
+        i = tv.index(sel[0])
+        rows = self.store.rows(self.view, fname)
+        if not 0 <= i < len(rows):
+            return
+        r = rows[i]
+        if messagebox.askyesno("Delete", "Delete this row?\n\n" + ", ".join(f"{k}: {v}" for k, v in r.items() if v)):
+            del rows[i]
+            write_csv(self.store.f(self.view, fname), hdr, rows)
+            self._editing.pop(fname, None)
+            self.refresh_all()
 
     def add_row(self, fname, hdr, vars_, numeric=None):
         if not self.writable():
@@ -2125,7 +2181,17 @@ class App:
         if not parse_dt(row.get("date", "")):
             messagebox.showerror("BarrelBook", "Date must be YYYY-MM-DD.")
             return
-        append_csv(self.store.f(self.view, fname), hdr, row)
+        path = self.store.f(self.view, fname)
+        i = self._editing.pop(fname, None)
+        if i is not None:                         # saving an edit: replace the row in place
+            rows = self.store.rows(self.view, fname)
+            if 0 <= i < len(rows):
+                rows[i] = row
+                write_csv(path, hdr, rows)
+            else:
+                append_csv(path, hdr, row)
+        else:
+            append_csv(path, hdr, row)
         for k, v in vars_.items():
             if k != "date":
                 v.set("")
@@ -2287,7 +2353,38 @@ class App:
             self.av[k] = tk.StringVar(value=self.cfg.get(k))
             ttk.Entry(a, textvariable=self.av[k], width=8).grid(row=i, column=1, sticky="w")
         ttk.Button(a, text="Apply", command=self.apply_analysis).grid(row=3, column=1, sticky="w", pady=4)
-        ttk.Label(f, foreground="#555", text=f"Data folder: {ROOT}   ·   Barrels: {BARRELS}").pack(anchor="w", pady=8)
+        lb = ttk.LabelFrame(f, text="LoadBench data", padding=8)
+        lb.pack(fill="x")
+        ttk.Label(lb, text="Folder with charges.csv, measurements.csv, lot.json").grid(row=0, column=0, sticky="e", padx=4)
+        self.lbdir_var = tk.StringVar(value=self.cfg.get("lb_dir", "~/loadbench"))
+        ttk.Entry(lb, textvariable=self.lbdir_var, width=40).grid(row=0, column=1, sticky="w")
+        ttk.Button(lb, text="Browse…", command=self.browse_lbdir).grid(row=0, column=2, padx=4)
+        ttk.Button(lb, text="Apply", command=self.apply_lbdir).grid(row=0, column=3)
+        self.lbdir_lbl = ttk.Label(lb, text="", foreground="#555")
+        self.lbdir_lbl.grid(row=1, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        self.show_lbdir()
+        ttk.Label(f, foreground="#555", text=f"Barrels folder: {BARRELS}").pack(anchor="w", pady=8)
+
+    def show_lbdir(self):
+        found = [os.path.basename(p) for p in (LB_CHARGES, LB_MEASURES, LB_LOT) if os.path.exists(p)]
+        self.lbdir_lbl.config(text=("Found: " + ", ".join(found)) if found else
+                              "None of the LoadBench files are there yet (that's fine before your first cycle).")
+
+    def browse_lbdir(self):
+        d = filedialog.askdirectory(initialdir=os.path.expanduser(self.lbdir_var.get() or "~"))
+        if d:
+            self.lbdir_var.set(d)
+
+    def apply_lbdir(self):
+        d = self.lbdir_var.get().strip() or "~/loadbench"
+        if not os.path.isdir(os.path.expanduser(d)):
+            messagebox.showerror("LoadBench data", f"Folder not found: {d}")
+            return
+        self.cfg["lb_dir"] = d
+        set_lb_dir(d)
+        self.save_cfg()
+        self.show_lbdir()
+        self.refresh_all()
 
     def apply_analysis(self):
         for k, v in self.av.items():
