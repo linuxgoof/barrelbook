@@ -56,7 +56,7 @@ try:
 except ImportError:
     sys.exit("matplotlib is missing: sudo apt install python3-matplotlib")
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 ROOT = os.path.expanduser("~/loadbench")
 BARRELS = os.path.join(ROOT, "barrels")
@@ -1886,9 +1886,14 @@ class App:
             self.iv["firing"].set(lotj.get("firing", ""))
             self.iv["load_id"].set(lotj.get("load_id", ""))
             self.iv["box_size"].set(lotj.get("box_size", 100))
+        self.fouler_lot = tk.BooleanVar(value=True)
+        ttk.Checkbutton(af, text="Foulers are rounds from this lot (they use case IDs)", variable=self.fouler_lot,
+                        command=lambda: self.imp_shots and self.redraw_import()).grid(
+            row=9, column=0, columnspan=2, sticky="w", pady=(4, 0))
         ttk.Label(af, foreground="#555", wraplength=260, justify="left", text=(
-            "Case IDs go to OK and missed shots in order, from First case ID (blank = no case IDs). "
-            "Foulers and excluded shots get none.")).grid(row=9, column=0, columnspan=2, sticky="w", pady=4)
+            "Case IDs go to every round fired from the lot, in order, from First case ID (blank = no case "
+            "IDs). Foulers and excluded shots keep their case but their speeds stay out of the stats.")).grid(
+            row=10, column=0, columnspan=2, sticky="w", pady=4)
         ttk.Button(side, text="Save session to this barrel", command=self.save_import).pack(fill="x")
         self.imp_shots = []
 
@@ -1979,7 +1984,9 @@ class App:
         idx = case_index(self.iv["start_case"].get(), box)
         for i, s in enumerate(self.imp_shots):
             s["seq"] = i + 1
-            if idx is not None and s["status"] in ("ok", "missed"):
+            uses_case = s["status"] in ("ok", "missed", "excluded") or \
+                (s["status"] == "fouler" and self.fouler_lot.get())
+            if idx is not None and uses_case:
                 s["case_id"] = case_id(idx, box)
                 idx += 1
             else:
