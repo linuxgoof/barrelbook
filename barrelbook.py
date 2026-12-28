@@ -56,7 +56,7 @@ try:
 except ImportError:
     sys.exit("matplotlib is missing: sudo apt install python3-matplotlib")
 
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 
 ROOT = os.path.expanduser("~/loadbench")
 BARRELS = os.path.join(ROOT, "barrels")
@@ -1922,7 +1922,7 @@ class App:
     def import_history(self, path=None):
         """BarrelBook history CSV: one row per shot (type=shot) or per batch of untracked rounds (type=rounds).
         Columns: type,session,date,start_time,seq,xero_no,time,fps,status,string_no,rounds,avg_fps,sd_fps,
-                 lot,firing,load_id,case_id,note"""
+                 lot,firing,load_id,case_id,note[,temp_f]  (temp_f optional, air temperature for that shot)"""
         if not self.writable():
             return
         path = path or filedialog.askopenfilename(filetypes=[("BarrelBook history", "*.csv"), ("All", "*")])
@@ -1968,7 +1968,7 @@ class App:
                             "xero_no": r.get("xero_no", ""), "time": r.get("time", ""), "fps": r.get("fps", ""),
                             "status": r.get("status") or "ok", "string_no": r.get("string_no") or 1,
                             "case_id": r.get("case_id", ""), "lot": r.get("lot", ""), "firing": r.get("firing", ""),
-                            "load_id": r.get("load_id", ""), "test_value": "", "temp_f": ""})
+                            "load_id": r.get("load_id", ""), "test_value": "", "temp_f": r.get("temp_f", "")})
             self.store.add_session(self.view, {
                 "session_id": sid, "date": d, "start_time": st, "file": name, "location": "",
                 "load_id": shots[0].get("load_id", ""), "lot": shots[0].get("lot", ""),
